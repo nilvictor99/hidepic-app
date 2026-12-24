@@ -1,0 +1,6 @@
+{
+  "iterations": 210000,
+  "tempFolder": "%LOCALAPPDATA%\\HidePic\\tmp",
+  "detect7z": true,
+  "mode": "secure"
+}

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=HidePic
+Comment=Ocultar y cifrar archivos dentro de imágenes
+Exec=/home/victor/skiss/hidepic-app/hidepic.sh
+Icon=image-x-generic
+Type=Application
+Categories=Utility;Security;
+Terminal=false
