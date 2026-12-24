@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+Add-Type -AssemblyName System.Security
 
 $cfgPath = Join-Path $PSScriptRoot 'config.json'
 $defaults = [ordered]@{
@@ -9,6 +10,7 @@ $defaults = [ordered]@{
   tempFolder = Join-Path $env:LOCALAPPDATA 'HidePic\tmp'
   detect7z   = $true
   mode       = 'secure'
+  password   = ''
 }
 if (Test-Path $cfgPath) {
   $cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
@@ -344,6 +346,105 @@ function Extract-Data([string]$File, [string]$Destination, [string]$Password) {
   [Forms.MessageBox]::Show("Extraído en: $Destination", 'HidePic')
 }
 
+function Save-Config {
+  $cfg | ConvertTo-Json | Set-Content -Path $cfgPath -Encoding UTF8
+}
+
+function Protect-AppPassword([string]$Password) {
+  $bytes = [Text.Encoding]::UTF8.GetBytes($Password)
+  $protected = [Security.Cryptography.ProtectedData]::Protect($bytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+  return 'DPAPI:' + [Convert]::ToBase64String($protected)
+}
+
+function Unprotect-AppPassword {
+  $value = [string]$cfg.password
+  if (-not $value.StartsWith('DPAPI:')) { return $null }
+  try {
+    $bytes = [Convert]::FromBase64String($value.Substring(6))
+    $plain = [Security.Cryptography.ProtectedData]::Unprotect($bytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+    return [Text.Encoding]::UTF8.GetString($plain)
+  } catch {
+    return $null
+  }
+}
+
+function Set-AppPassword([string]$Title, [string]$Message) {
+  $dlg = [Forms.Form]::new()
+  $dlg.Text = $Title
+  $dlg.Size = [Drawing.Size]::new(440, 225)
+  $dlg.StartPosition = 'CenterScreen'
+  $dlg.FormBorderStyle = 'FixedDialog'
+  $dlg.MinimizeBox = $false
+  $dlg.MaximizeBox = $false
+
+  $msg = [Forms.Label]::new()
+  $msg.Text = $Message
+  $msg.Location = [Drawing.Point]::new(15, 12)
+  $msg.Size = [Drawing.Size]::new(400, 55)
+  $dlg.Controls.Add($msg)
+
+  $l1 = [Forms.Label]::new()
+  $l1.Text = 'Nueva contraseña:'
+  $l1.Location = [Drawing.Point]::new(15, 78)
+  $l1.Width = 130
+  $dlg.Controls.Add($l1)
+  $p1 = [Forms.TextBox]::new()
+  $p1.Location = [Drawing.Point]::new(150, 76)
+  $p1.Width = 260
+  $p1.UseSystemPasswordChar = $true
+  $dlg.Controls.Add($p1)
+
+  $l2 = [Forms.Label]::new()
+  $l2.Text = 'Repetir contraseña:'
+  $l2.Location = [Drawing.Point]::new(15, 112)
+  $l2.Width = 130
+  $dlg.Controls.Add($l2)
+  $p2 = [Forms.TextBox]::new()
+  $p2.Location = [Drawing.Point]::new(150, 110)
+  $p2.Width = 260
+  $p2.UseSystemPasswordChar = $true
+  $dlg.Controls.Add($p2)
+
+  $ok = [Forms.Button]::new()
+  $ok.Text = 'Aceptar'
+  $ok.Location = [Drawing.Point]::new(150, 155)
+  $ok.Size = [Drawing.Size]::new(110, 28)
+  $dlg.Controls.Add($ok)
+  $cancel = [Forms.Button]::new()
+  $cancel.Text = 'Cancelar'
+  $cancel.Location = [Drawing.Point]::new(280, 155)
+  $cancel.Size = [Drawing.Size]::new(110, 28)
+  $dlg.Controls.Add($cancel)
+  $dlg.AcceptButton = $ok
+  $dlg.CancelButton = $cancel
+
+  $ok.Add_Click({
+    if ($p1.Text.Length -eq 0) {
+      [Forms.MessageBox]::Show('Escribe una contraseña.', $Title, 'OK', 'Warning')
+      return
+    }
+    if ($p1.Text -cne $p2.Text) {
+      [Forms.MessageBox]::Show('Las contraseñas no coinciden.', $Title, 'OK', 'Warning')
+      return
+    }
+    $cfg.password = Protect-AppPassword $p1.Text
+    Save-Config
+    $dlg.DialogResult = [Forms.DialogResult]::OK
+    $dlg.Close()
+  })
+  $cancel.Add_Click({ $dlg.DialogResult = [Forms.DialogResult]::Cancel; $dlg.Close() })
+
+  if ($dlg.ShowDialog() -ne [Forms.DialogResult]::OK) { return $null }
+  return $p1.Text
+}
+
+$storedPass = Unprotect-AppPassword
+if ($null -eq $storedPass) {
+  $storedPass = Set-AppPassword 'HidePic — configuración inicial' `
+    'Define la contraseña que HidePic usará por defecto al ocultar y extraer. Podrás cambiarla en cualquier momento.'
+  if ($null -eq $storedPass) { exit 0 }
+}
+
 $w = [Forms.Form]::new()
 $w.Text = 'HidePic — ocultar y cifrar archivos en imágenes'
 $w.Size = [Drawing.Size]::new(720, 330)
@@ -398,6 +499,8 @@ $btnExt = Add-Button '...' 540 129 40 $txtExt
 
 Add-Label 'Contraseña:' 167
 $txtPass = Add-Text 'pass' 167 $false $true
+$txtPass.Text = $storedPass
+$btnPass = Add-Button 'Cambiar contraseña' 540 167 160 $null
 
 $rbSecure = [Forms.RadioButton]::new()
 $rbSecure.Text = 'SEGURO (AES-256 + HMAC)'
@@ -435,6 +538,15 @@ $btnExtract.Add_Click({
     $dir = [Forms.FolderBrowserDialog]::new()
     if ($dir.ShowDialog() -ne 'OK') { return }
     Extract-Data $txtExt.Text $dir.SelectedPath $txtPass.Text
+  } catch {
+    [Forms.MessageBox]::Show($_.Exception.Message, 'HidePic — error')
+  }
+})
+$btnPass.Add_Click({
+  try {
+    $updated = Set-AppPassword 'HidePic — cambiar contraseña' `
+      'Se usará por defecto en nuevas operaciones. Los archivos ya ocultados conservan su contraseña original: escríbela en el campo Contraseña para abrirlos.'
+    if ($null -ne $updated) { $txtPass.Text = $updated }
   } catch {
     [Forms.MessageBox]::Show($_.Exception.Message, 'HidePic — error')
   }

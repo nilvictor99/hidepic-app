@@ -58,7 +58,9 @@ chmod +x hidepic.sh
 
 Copiar `windows/HidePic.ps1`, `windows/HidePic.bat` y `windows/config.json` en la misma carpeta y ejecutar `HidePic.bat`. Requiere PowerShell 5.1 con .NET Framework 4.x (estándar en Windows 10+): el PBKDF2-HMAC-SHA256 se compila con `Add-Type` al arrancar para que 210000 iteraciones tarden menos de un segundo. 7-Zip solo se necesita para el modo `video` con contraseña. La GUI y la CLI de Linux comparten formato y KDF, así que un contenedor `secure` creado en un sistema se abre en el otro.
 
-`config.json` admite `iterations`, `tempFolder`, `detect7z` y `mode`.
+`config.json` admite `iterations`, `tempFolder`, `detect7z`, `mode` y `password`.
+
+La primera vez que se abre `HidePic.bat` se pide la contraseña que se usará por defecto (con confirmación) y se guarda cifrada con DPAPI del usuario actual (`CurrentUser`), nunca en texto plano. El campo «Contraseña» de la ventana se rellena automáticamente y se puede editar para una operación concreta; el botón «Cambiar contraseña» permite sustituir la guardada en cualquier momento. Cambiarla no reencripta las imágenes ya creadas: para extraerlas se debe escribir la contraseña que tenían al ocultarlas. Si el archivo `config.json` se copia a otro usuario de Windows, DPAPI no puede descifrarla y se vuelve a pedir al arrancar.
 
 ## Formato del contenedor
 
@@ -86,4 +88,4 @@ Modo VIDEO: sin footer; el ZIP se localiza buscando el EOCD `PK\x05\x06` desde e
 bash tests/run-tests.sh
 ```
 
-Cubre carrusel JPG/PNG/BMP, archivo y carpeta, round-trip de los tres modos, HMAC y contraseña errónea, alteración del ciphertext, ZIP AES con 7-Zip, formatos ya ocultos, códigos de salida, `dry-run`, precedencia de configuración, `help` (con y sin TTY) y las protecciones de `--out`. La derivación de claves del lado Windows se verificó replicando su estructura PBKDF2 contra los vectores de prueba publicados y contra `hashlib.pbkdf2_hmac`. La parte visual (Zenity y WinForms) se comprueba manualmente con una lista de pasos: elegir imagen, elegir archivo/carpeta, introducir contraseña, ocultar, extraer y verificar el resultado.
+Cubre carrusel JPG/PNG/BMP, archivo y carpeta, round-trip de los tres modos, HMAC y contraseña errónea, alteración del ciphertext, ZIP AES con 7-Zip, formatos ya ocultos, códigos de salida, `dry-run`, precedencia de configuración, `help` (con y sin TTY) y las protecciones de `--out`. La derivación de claves del lado Windows se verificó replicando su estructura PBKDF2 contra los vectores de prueba publicados y contra `hashlib.pbkdf2_hmac`. La parte visual (Zenity y WinForms) se comprueba manualmente con una lista de pasos: elegir imagen, elegir archivo/carpeta, introducir contraseña, ocultar, extraer y verificar el resultado. En Windows, además: borrar `password` de `config.json`, abrir `HidePic.bat`, confirmar que pide contraseña al arrancar y que la precarga en el campo; pulsar «Cambiar contraseña», cambiarla y verificar que se guarda tras cerrar y reabrir, y que un archivo ocultado con la anterior se extrae escribiendo esa contraseña anterior en el campo.
